@@ -1,0 +1,57 @@
+name: docs
+
+on:
+  push:
+    branches:
+      - develop
+  workflow_dispatch:
+
+concurrency:
+  group: github-pages-${{ github.repository }}
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+        with:
+          ref: develop
+
+      - name: Install documentation dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y doxygen npm
+
+      - name: Configure documentation
+        run: cmake -S docs -B build/docs
+
+      - name: Build Doxygen target
+        run: cmake --build build/docs --target doxygen --parallel 2
+
+      - name: Checkout GitHub Pages site
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ format('{0}/{0}.github.io', github.repository_owner) }}
+          ref: main
+          token: ${{ secrets.PAGES_DEPLOY_TOKEN }}
+          path: pages-site
+
+      - name: Publish documentation
+        env:
+          DOCS_SUBDIR: ${{ github.event.repository.name }}
+        run: |
+          rsync -a --delete build/docs/html/ "pages-site/${DOCS_SUBDIR}/"
+          git -C pages-site add --all -- "${DOCS_SUBDIR}"
+          if ! git -C pages-site diff --cached --quiet; then
+            git -C pages-site config user.name "github-actions[bot]"
+            git -C pages-site config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git -C pages-site commit -m "Deploy docs for ${GITHUB_REPOSITORY}@${GITHUB_SHA}"
+            git -C pages-site push origin main
+          else
+            echo "Documentation is already up to date."
+          fi
