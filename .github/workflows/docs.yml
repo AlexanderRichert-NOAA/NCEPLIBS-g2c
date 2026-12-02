@@ -2,25 +2,27 @@ name: docs
 
 on:
   push:
+  pull_request:
+    types: [closed]
+    branches:
+      - develop
+  merge:
     branches:
       - develop
   workflow_dispatch:
-
-concurrency:
-  group: github-pages-${{ github.repository }}
-  cancel-in-progress: false
 
 permissions:
   contents: read
 
 jobs:
-  publish:
+  build:
+    if: github.event_name != 'pull_request' || github.event.pull_request.merged == true
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
-          ref: develop
+          ref: ${{ github.event_name == 'pull_request' && github.event.pull_request.merge_commit_sha || github.event_name == 'workflow_dispatch' && 'develop' || github.sha }}
 
       - name: Install documentation dependencies
         run: |
@@ -33,25 +35,26 @@ jobs:
       - name: Build Doxygen target
         run: cmake --build build/docs --target doxygen --parallel 2
 
-      - name: Checkout GitHub Pages site
-        uses: actions/checkout@v4
+      - name: Upload Pages artifact
+        if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+        uses: actions/upload-pages-artifact@v3
         with:
-          repository: ${{ format('{0}/{0}.github.io', github.repository_owner) }}
-          ref: main
-          token: ${{ secrets.PAGES_DEPLOY_TOKEN }}
-          path: pages-site
+          path: build/docs/html
 
-      - name: Publish documentation
-        env:
-          DOCS_SUBDIR: ${{ github.event.repository.name }}
-        run: |
-          rsync -a --delete build/docs/html/ "pages-site/${DOCS_SUBDIR}/"
-          git -C pages-site add --all -- "${DOCS_SUBDIR}"
-          if ! git -C pages-site diff --cached --quiet; then
-            git -C pages-site config user.name "github-actions[bot]"
-            git -C pages-site config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git -C pages-site commit -m "Deploy docs for ${GITHUB_REPOSITORY}@${GITHUB_SHA}"
-            git -C pages-site push origin main
-          else
-            echo "Documentation is already up to date."
-          fi
+  deploy:
+    if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.merged == true)
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    concurrency:
+      group: github-pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
