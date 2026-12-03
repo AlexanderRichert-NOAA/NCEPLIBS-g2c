@@ -13,6 +13,9 @@ configure_file("${CMAKE_CURRENT_SOURCE_DIR}/../src/grib2.h.in"
   "${docs_generated_header}" @ONLY)
 set(docs_srcdir "${CMAKE_CURRENT_SOURCE_DIR}")
 set(docs_builddir "${CMAKE_CURRENT_BINARY_DIR}")
+if(NOT DEFINED DOXYGEN_PROJECT_NUMBER)
+  set(DOXYGEN_PROJECT_NUMBER "${PROJECT_VERSION}")
+endif()
 
 find_package(Doxygen REQUIRED)
 

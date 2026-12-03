@@ -19,6 +19,7 @@ scratch_dir=$(mktemp -d "${RUNNER_TEMP}/docs-site.XXXXXXXX")
 cache_dir="${scratch_dir}/pages-cache"
 tag_dir="${scratch_dir}/release-source"
 release_list="${scratch_dir}/published-releases"
+version_links="${scratch_dir}/version-links.html"
 
 cleanup() {
   if [ -f "$tag_dir/.git" ]; then
@@ -62,12 +63,19 @@ cat > "$site_dir/index.html" <<EOF
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>${escaped_project_name} documentation versions</title>
+  <meta http-equiv="refresh" content="0; url=latest/">
+  <title>${escaped_project_name} documentation</title>
 </head>
 <body>
-  <h1>${escaped_project_name} documentation versions</h1>
+  <p>Continue to the <a href="latest/">latest documentation</a>.</p>
+</body>
+</html>
+EOF
+
+cat > "$version_links" <<'EOF'
+<section aria-label="Documentation versions">
+  <h2>Documentation versions</h2>
   <ul>
-    <li><a href="latest/index.html">Latest development</a></li>
 EOF
 
 while IFS= read -r tag; do
@@ -99,7 +107,7 @@ while IFS= read -r tag; do
   fi
   mkdir -p "$site_dir/$tag"
   rsync -a --delete "$cached_version/" "$site_dir/$tag/"
-  printf '    <li><a href="%s/index.html">%s</a></li>\n' "$tag" "$tag" >> "$site_dir/index.html"
+  printf '    <li><a href="../%s/index.html">%s</a></li>\n' "$tag" "$tag" >> "$version_links"
 done < "$release_list"
 
 if [ -n "$historical_links" ]; then
@@ -111,15 +119,27 @@ if [ -n "$historical_links" ]; then
     fi
     escaped_label=$(printf '%s' "$label" | escape_html)
     escaped_url=$(printf '%s' "$url" | escape_html)
-    printf '    <li><a href="%s">%s</a></li>\n' "$escaped_url" "$escaped_label" >> "$site_dir/index.html"
+    printf '    <li><a href="%s">%s</a></li>\n' "$escaped_url" "$escaped_label" >> "$version_links"
   done <<< "$historical_links"
 fi
 
-cat >> "$site_dir/index.html" <<'EOF'
+cat >> "$version_links" <<'EOF'
   </ul>
-</body>
-</html>
+</section>
 EOF
+
+python3 - "$site_dir/latest/index.html" "$version_links" <<'PY'
+import pathlib
+import sys
+
+index = pathlib.Path(sys.argv[1])
+links = pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")
+html = index.read_text(encoding="utf-8")
+marker = '<div class="contents">'
+if html.count(marker) != 1:
+    raise SystemExit("Expected one Doxygen contents section on the latest front page")
+index.write_text(html.replace(marker, marker + "\n" + links, 1), encoding="utf-8")
+PY
 
 if [ -d "$cache_dir/.docs-cache" ]; then
   git -C "$cache_dir" add -- .docs-cache
