@@ -2,10 +2,16 @@ name: docs
 
 on:
   push:
+  release:
+    types: [published]
   workflow_dispatch:
 
+concurrency:
+  group: docs-${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'release' || github.ref == 'refs/heads/develop') && 'publish' || github.ref }}
+  cancel-in-progress: false
+
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -14,7 +20,8 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && 'develop' || github.sha }}
+          ref: ${{ (github.event_name == 'workflow_dispatch' || github.event_name == 'release') && 'develop' || github.sha }}
+          fetch-depth: 0
 
       - name: Install documentation dependencies
         run: |
@@ -27,14 +34,27 @@ jobs:
       - name: Build Doxygen target
         run: cmake --build build/docs --target doxygen --parallel 2
 
+      - name: Assemble versioned site
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'release' || github.ref == 'refs/heads/develop'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DOCS_RELEASES_AFTER: v2.3.0
+          DOCS_HISTORICAL_LINKS: |
+            v2.0.0|https://noaa-emc.github.io/NCEPLIBS-g2c/ver-2.0.0/index.html
+            v1.9.0|https://noaa-emc.github.io/NCEPLIBS-g2c/ver-1.9.0/index.html
+            v1.8.0|https://noaa-emc.github.io/NCEPLIBS-g2c/ver-1.8.0/index.html
+            v1.7.0|https://noaa-emc.github.io/NCEPLIBS-g2c/ver-1.7.0/index.html
+            v1.6.4|https://noaa-emc.github.io/NCEPLIBS-g2c/ver-1.6.4/index.html
+        run: bash .github/scripts/assemble-docs-site.sh "$GITHUB_WORKSPACE/build/docs" "$RUNNER_TEMP/g2c-site"
+
       - name: Upload Pages artifact
-        if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/develop'
+        if: github.event_name == 'workflow_dispatch' || github.event_name == 'release' || github.ref == 'refs/heads/develop'
         uses: actions/upload-pages-artifact@v3
         with:
-          path: build/docs/html
+          path: ${{ runner.temp }}/g2c-site
 
   deploy:
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/develop'
+    if: github.event_name == 'workflow_dispatch' || github.event_name == 'release' || github.ref == 'refs/heads/develop'
     needs: build
     runs-on: ubuntu-latest
     permissions:
